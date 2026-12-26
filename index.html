@@ -234,22 +234,26 @@ async function runTool(f){const k=get('yt_key','');
   try{const j=await(await fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet&chart=mostPopular&videoCategoryId=10&regionCode=IN&maxResults=10&key='+encodeURIComponent(k))).json();
    if(!j.items?.length)throw 0;return j.items.map((v,i)=>(i+1)+'. '+v.snippet.title).join('\n')}catch{return 'YouTube list nahi mili, Google Search se batao'}}
  return 'Ye kaam nahi ho paya'}
-function stopLive(msg=''){const L=live;live=null;if(L){L.ws.onclose=null;L.ws.close();L.stream?.getTracks().forEach(x=>x.stop());L.inp?.close();L.outp.close()}$('vm').classList.remove('on');$('orb').className='';$('vs').textContent=msg}
+function stopLive(msg=''){const L=live;live=null;if(L){L.ws.onclose=null;L.ws.close();L.lock?.release();L.stream?.getTracks().forEach(x=>x.stop());L.inp?.close();L.outp.close()}$('vm').classList.remove('on');$('orb').className='';$('vs').textContent=msg}
 function connect(){
  if(!key()){$('vs').textContent='Menu → ⚙ me Gemini API key save karo.';return null}
  hush();$('vs').textContent='';
  const outp=new AudioContext({sampleRate:24000});outp.resume();
- const ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(key()));
  const an=outp.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.2;an.connect(outp.destination);
- const L=live={an,ws,outp,ready:false,at:0,src:[],queue:[],slow:slower()};
+ let ws;const L=live={an,outp,tries:0,handle:null,ready:false,at:0,src:[],queue:[],slow:slower()};
  const play=a=>{if(!a.length)return;const buf=outp.createBuffer(1,a.length,24000);buf.getChannelData(0).set(a);const src=outp.createBufferSource();src.buffer=buf;src.connect(an);L.at=Math.max(L.at,outp.currentTime);src.start(L.at);L.at+=buf.duration;L.src.push(src);$('orb').className='go';
   src.onended=()=>{L.src=L.src.filter(x=>x!==src);if(!L.src.length&&live===L)$('orb').className=''}};
- const tx=o=>ws.readyState===1&&ws.send(JSON.stringify(o));
+ const tx=o=>L.ws.readyState===1&&L.ws.send(JSON.stringify(o));
  L.say=t=>L.ready?tx({realtimeInput:{text:t}}):L.queue.push(t);
  L.tx=tx;
- ws.onopen=()=>tx({setup:{model:'models/gemini-4-live',tools:[{googleSearch:{}},{functionDeclarations:[{name:'trending_songs',description:'India me abhi YouTube par popular/trending gaano ki live list deta hai'},{name:'play_youtube',description:'User ka bataya gaana YouTube par kholta hai',parameters:{type:'OBJECT',properties:{query:{type:'STRING',description:'gaane ka naam aur singer ya film'}},required:['query']}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Kore'}}}},systemInstruction:{parts:[{text:'Aaj ki taareekh '+new Date().toDateString()+' hai. News, movie, gaane, score, mausam ya koi bhi taaza jaankari Google Search se dekh kar batao, andaaza mat lagao; na mile to saaf kaho. YouTube ke trending gaano ke liye trending_songs tool use karo. '+SYS+' Sahaj aur shaant andaaz mein bolo. Hanso mat, jab tak sach mein koi mazaak na ho, aur tab bhi bas halki si ek baar. Gana sunane ko bole to tum khud apni awaaz mein gaao: bolkar mat padho, sur, lay aur lambe suron ke saath gaao. Apna banaya hua naya gana poora gaao (mukhda, do antre aur phir mukhda), user ke bataye mood ya topic par; tab chhote jawab wala niyam lagu nahi. Film ya copyright wale gaane ke lyrics mat gaao; aise gaane ke liye, ya jab user YouTube par gaana chalane ko kahe, play_youtube tool chalao aur uske result ke hisaab se bas ek chhota vaakya bolo.'}]},inputAudioTranscription:{},outputAudioTranscription:{}}});
- ws.onmessage=async e=>{const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());if(live!==L)return;
-  if(m.setupComplete){L.ready=true;L.queue.splice(0).forEach(L.say)}
+ const link=()=>{ws=L.ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(key()));L.ready=false;const me=ws;
+ ws.onopen=()=>tx({setup:{contextWindowCompression:{slidingWindow:{}},sessionResumption:L.handle?{handle:L.handle}:{},model:'models/gemini-4-live',tools:[{googleSearch:{}},{functionDeclarations:[{name:'trending_songs',description:'India me abhi YouTube par popular/trending gaano ki live list deta hai'},{name:'play_youtube',description:'User ka bataya gaana YouTube par kholta hai',parameters:{type:'OBJECT',properties:{query:{type:'STRING',description:'gaane ka naam aur singer ya film'}},required:['query']}}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Kore'}}}},systemInstruction:{parts:[{text:'Aaj ki taareekh '+new Date().toDateString()+' hai. News, movie, gaane, score, mausam ya koi bhi taaza jaankari Google Search se dekh kar batao, andaaza mat lagao; na mile to saaf kaho. YouTube ke trending gaano ke liye trending_songs tool use karo. '+SYS+((cur||chats[0])?' Pichli chat (ise yaad rakho): '+(cur||chats[0]).msgs.filter(x=>x.text!=='…').slice(-30).map(x=>(x.role==='user'?'User: ':'Kiara: ')+x.text).join('\n').slice(-6000)+' Pichli chat khatam. ':'')+' Sahaj aur shaant andaaz mein bolo. Hanso mat, jab tak sach mein koi mazaak na ho, aur tab bhi bas halki si ek baar. Gana sunane ko bole to tum khud apni awaaz mein gaao: bolkar mat padho, sur, lay aur lambe suron ke saath gaao. Apna banaya hua naya gana poora gaao (mukhda, do antre aur phir mukhda), user ke bataye mood ya topic par; tab chhote jawab wala niyam lagu nahi. Film ya copyright wale gaane ke lyrics mat gaao; aise gaane ke liye, ya jab user YouTube par gaana chalane ko kahe, play_youtube tool chalao aur uske result ke hisaab se bas ek chhota vaakya bolo.'}]},inputAudioTranscription:{},outputAudioTranscription:{}}});
+ ws.onmessage=async e=>{const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());if(live!==L||me!==L.ws)return;
+  if(m.sessionResumptionUpdate?.resumable)L.handle=m.sessionResumptionUpdate.newHandle;
+  if(m.goAway)L.renew=true;
+  if(m.serverContent)L.tries=0;
+  if(L.renew&&(m.goAway||m.serverContent?.turnComplete)&&!L.src.length){L.renew=false;me.onclose=null;me.close();link();return}
+  if(m.setupComplete){L.ready=L.was=true;if($('vs').textContent.startsWith('Dobara'))$('vs').textContent='';L.queue.splice(0).forEach(L.say)}
   for(const f of m.toolCall?.functionCalls||[])runTool(f).then(result=>tx({toolResponse:{functionResponses:[{id:f.id,name:f.name,response:{result}}]}}));
   const c=m.serverContent;if(!c)return;
   if(c.interrupted){L.src.forEach(x=>x.stop());L.src=[];L.at=0;L.slow=slower()}
@@ -258,13 +262,18 @@ function connect(){
    for(let i=0;i<ch.length;i++)ch[i]=d.getInt16(i*2,true)/32768;
    play(L.slow(ch))}
   if(c.turnComplete){play(L.slow(new Float32Array(960)));L.slow=slower()}};
- ws.onclose=e=>{if(live===L)stopLive(short('⚠ Live band ho gaya: '+(e.reason||'code '+e.code)))};
+ ws.onclose=e=>{if(live!==L||me!==L.ws)return;
+  if(!L.ready)L.handle=null;
+  if(L.was&&L.stream&&L.tries<5){L.tries++;L.ready=false;$('vs').textContent='Dobara jud rahi hoon…';setTimeout(()=>live===L&&link(),600*L.tries);return}
+  stopLive(short('⚠ Live band ho gaya: '+(e.reason||'code '+e.code)))}};
+ link();
  return L}
 async function startMic(){
  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch{return $('vs').textContent='Microphone permission nahi mili.'}
  const L=!$('voice').hidden&&(live||connect());
  if(!L||L.stream)return stream.getTracks().forEach(x=>x.stop());
  const inp=new AudioContext({sampleRate:16000});L.stream=stream;L.inp=inp;$('vm').classList.add('on');
+ navigator.wakeLock?.request('screen').then(w=>live===L?L.lock=w:w.release()).catch(()=>{});
  const node=inp.createScriptProcessor(2048,1,1);
  node.onaudioprocess=e=>{if(!L.ready||live!==L)return;const f=e.inputBuffer.getChannelData(0),b=new DataView(new ArrayBuffer(f.length*2));
   f.forEach((v,i)=>b.setInt16(i*2,Math.max(-1,Math.min(1,v))*32767,true));
